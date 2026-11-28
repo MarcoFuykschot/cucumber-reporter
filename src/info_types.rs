@@ -44,17 +44,13 @@ impl FeatureInfo {
     }
 
     pub fn outcome(&self) -> Option<ReportOutcome> {
-        if let Some(results) = &self.results {
-            Some(ReportOutcome::Step(results
+        self.results.as_ref().map(|results| ReportOutcome::Step(results
                 .elements
                 .iter()
                 .flat_map(|s| s.steps.iter())
                 .fold(cucumber_json::Status::Passed, |acc, step| {
                     combine_outcomes(acc, step.result.status)
                 })))
-        } else {
-            None
-        }
     }
 
     fn passed_step_percentage(&self) -> String {
@@ -241,11 +237,10 @@ impl FeatureInfo {
                     {
                         combined.result.status = next.result.status;
                     }
-                    if let Some(message) = &next.result.error_message {
-                        if !errors.contains(message) {
+                    if let Some(message) = &next.result.error_message
+                        && !errors.contains(message) {
                             errors.push(message.clone());
                         }
-                    }
                 }
                 combined.result.error_message = if errors.is_empty() {
                     None
