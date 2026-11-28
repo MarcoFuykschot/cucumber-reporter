@@ -17,10 +17,10 @@
 #let render_feature(feature, headings: (:), table_headers: (:)) = {
   let render_element(element, level: 2) = {
     if element.keyword == "Scenario" {
-      render_scenario(element, level: level, target: element.id, table_headers: table_headers)
+      render_scenario(element, level: level, target: element.id, table_headers: table_headers, background_label: headings.at("background", default: "Background"))
     } else {
       if element.keyword == "Scenario Outline" {
-        render_outline(element, level: level, target: element.id, table_headers: table_headers)
+        render_outline(element, level: level, target: element.id, table_headers: table_headers, background_label: headings.at("background", default: "Background"))
       }
     }
   }
@@ -92,25 +92,10 @@
           #if rule.tags.len() > 0 [
             #render_tags(rule.tags)
           ]
-          #if rule.background != none and (
-            (rule.background.description != none and rule.background.description.len() > 0)
-            or rule.background.steps.len() > 0
-          ) [
-            === #headings.at("background", default: "Background")
-            #render_background(rule.background, table_headers: table_headers)
-          ]
           #for scenario in rule.scenarios [
             #render_element(scenario, level: 3)
           ]
         ]
-      ]
-
-      #if feature.background != none and (
-        (feature.background.description != none and feature.background.description.len() > 0)
-        or feature.background.steps.len() > 0
-      ) [
-        == #headings.at("background", default: "Background")
-        #render_background(feature.background, table_headers: table_headers)
       ]
 
       #if feature.scenarios.len() > 0 [

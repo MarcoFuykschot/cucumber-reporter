@@ -150,7 +150,7 @@ impl FeatureInfo {
             for element in &results.elements {
                 let matches_scenario = scenario_infos
                     .iter()
-                    .any(|(_, info)| info.result_matches(element));
+                    .any(|(_, info)| info.result_line_matches(element.line));
                 if matches_scenario {
                     continue;
                 }
@@ -172,10 +172,67 @@ impl FeatureInfo {
         (rows, rule_rows)
     }
 
-    fn get_scenario_info(&self, info: &gherkin::Scenario) -> Value {
-        let mut scenario = self.scenario_info(info).to_dict();
+    fn get_scenario_info(
+        &self,
+        info: &gherkin::Scenario,
+        rule_background: Option<&Background>,
+    ) -> Value {
+        let scenario_info = self.scenario_info(info);
+        let mut scenario = scenario_info.to_dict();
         scenario.insert("id".into(), self.scenario_id(info).into_value());
+        scenario.insert(
+            "backgrounds".into(),
+            Array::from_iter(
+                self.feature.background.iter().chain(rule_background).map(|background| {
+                    self.background_to_dict(background, &scenario_info).into_value()
+                }),
+            )
+            .into_value(),
+        );
         scenario.into_value()
+    }
+
+    fn background_to_dict(&self, background: &Background, scenario: &ScenarioInfo) -> Dict {
+        let steps = background.steps.iter().map(|step| {
+            let mut matching_results = self
+                .results
+                .iter()
+                .flat_map(|results| &results.elements)
+                .filter(|element| scenario.result_line_matches(element.line))
+                .flat_map(|element| &element.steps)
+                .filter(|result| result.line == step.position.line as f64);
+            let mut combined = matching_results.next().cloned();
+            if let Some(combined) = &mut combined {
+                let mut errors = combined.result.error_message.iter().cloned().collect::<Vec<_>>();
+                for next in matching_results {
+                    if background_status_priority(next.result.status)
+                        > background_status_priority(combined.result.status)
+                    {
+                        combined.result.status = next.result.status;
+                    }
+                    if let Some(message) = &next.result.error_message {
+                        if !errors.contains(message) {
+                            errors.push(message.clone());
+                        }
+                    }
+                }
+                combined.result.error_message = if errors.is_empty() {
+                    None
+                } else {
+                    Some(errors.join("\n"))
+                };
+            }
+            StepInfo {
+                step: step.clone(),
+                result: combined,
+            }
+            .to_dict()
+            .into_value()
+        });
+        dict! {
+            "description" => background.description.as_ref().map(|description| description.replace("\n", "\r\n")),
+            "steps" => Array::from_iter(steps),
+        }
     }
 
     fn scenario_info(&self, scenario: &gherkin::Scenario) -> ScenarioInfo {
@@ -187,7 +244,7 @@ impl FeatureInfo {
             results
                 .elements
                 .iter()
-                .filter(|result| matcher.result_matches(result))
+                .filter(|result| matcher.result_line_matches(result.line))
                 .cloned()
                 .collect()
         });
@@ -222,6 +279,17 @@ fn combine_outcomes(
     }
 }
 
+fn background_status_priority(status: cucumber_json::Status) -> u8 {
+    match status {
+        cucumber_json::Status::Passed => 0,
+        cucumber_json::Status::Skipped => 1,
+        cucumber_json::Status::Unknown => 2,
+        cucumber_json::Status::Pending => 3,
+        cucumber_json::Status::Undefined => 4,
+        cucumber_json::Status::Failed => 5,
+    }
+}
+
 fn replace_table_cell_characters(cell: &str, characters: &[char]) -> String {
     characters.iter().fold(cell.to_string(), |cell, character| {
         cell.replace(*character, " ")
@@ -249,7 +317,7 @@ impl GherkinToDict for FeatureInfo {
             self.feature
                 .scenarios
                 .iter()
-                .map(|info| self.get_scenario_info(info)),
+                .map(|info| self.get_scenario_info(info, None)),
         );
 
         let error_details = self.error_details();
@@ -266,7 +334,6 @@ impl GherkinToDict for FeatureInfo {
             "id" => self.id(),
             "name" => self.feature.name.clone(),
             "description" => self.feature.description.clone(),
-            "background" => self.feature.background.as_ref().map(|background| background.to_dict()),
             "outcome" => self.outcome().map_or_else(|| Value::None, |result | result.to_string().into_value()),
             "passed_step_percentage" => self.passed_step_percentage(),
             "scenarios" => scenarios_dict,
@@ -320,6 +387,10 @@ impl ScenarioInfo {
             return false;
         }
 
+        self.result_line_matches(result.line)
+    }
+
+    fn result_line_matches(&self, line: f64) -> bool {
         if self.is_outline() {
             self.scenario.examples.iter().any(|examples| {
                 examples.table.as_ref().is_some_and(|table| {
@@ -328,11 +399,11 @@ impl ScenarioInfo {
                         .iter()
                         .skip(1)
                         .enumerate()
-                        .any(|(row, _)| (examples.position.line + 2 + row) as f64 == result.line)
+                        .any(|(row, _)| (examples.position.line + 2 + row) as f64 == line)
                 })
             })
         } else {
-            result.line == self.scenario.position.line as f64
+            line == self.scenario.position.line as f64
         }
     }
 
@@ -400,7 +471,7 @@ impl RuleInfo {
             for result in results
                 .elements
                 .iter()
-                .filter(|result| scenario_info.result_matches(result))
+                .filter(|result| scenario_info.result_line_matches(result.line))
             {
                 for step in &result.steps {
                     outcome = combine_outcomes(outcome, step.result.status);
@@ -418,10 +489,9 @@ impl GherkinToDict for RuleInfo {
         dict! {
             "name" => self.rule.name.clone(),
             "description" => self.rule.description.as_ref().map_or_else(|| Value::None, |d| Value::Str(d.clone().into())),
-            "background" => self.rule.background.as_ref().map(|background| background.to_dict()),
             "outcome" => self.outcome().map_or_else(|| Value::None, |result| result.to_string().into_value()),
             "scenarios" => Array::from_iter(
-                self.rule.scenarios.iter().map(|s| self.feature.get_scenario_info(s))),
+                self.rule.scenarios.iter().map(|s| self.feature.get_scenario_info(s, self.rule.background.as_ref()))),
             "tags" => self.rule.tags.clone(),
         }
     }
@@ -470,34 +540,26 @@ impl GherkinToDict for ExampleInfo {
 
             let rows = std::iter::once(headers)
                 .chain(table.rows.iter().enumerate().skip(1).map(|(index, row)| {
-                    let (outcome, error_message) = if let Some(results) = &self.result
-                        && let Some(result) = results.iter().find(|p| {
-                            p.line == (index as f64 + self.example.position.line as f64) + 1.0
-                        }) {
-                        let outcome = result
-                            .steps
+                    let (outcome, error_message) = if let Some(results) = &self.result {
+                        let matching = results
                             .iter()
-                            .fold(cucumber_json::Status::Passed, |acc, step| {
-                                match (acc, step.result.status) {
-                                    (cucumber_json::Status::Failed, _) => {
-                                        cucumber_json::Status::Failed
-                                    }
-                                    (_, cucumber_json::Status::Failed) => {
-                                        cucumber_json::Status::Failed
-                                    }
-                                    (cucumber_json::Status::Skipped, _) => {
-                                        cucumber_json::Status::Skipped
-                                    }
-                                    (_, cucumber_json::Status::Skipped) => {
-                                        cucumber_json::Status::Skipped
-                                    }
-                                    _ => cucumber_json::Status::Passed,
-                                }
+                            .filter(|result| {
+                                result.line == (index as f64 + self.example.position.line as f64) + 1.0
                             })
-                            .into();
-                        let error_message = result
-                            .steps
+                            .collect::<Vec<_>>();
+                        let outcome = if matching.is_empty() {
+                            None
+                        } else {
+                            Some(matching
+                                .iter()
+                                .flat_map(|result| &result.steps)
+                                .fold(cucumber_json::Status::Passed, |acc, step| {
+                                    combine_outcomes(acc, step.result.status)
+                                }))
+                        };
+                        let error_message = matching
                             .iter()
+                            .flat_map(|result| &result.steps)
                             .filter_map(|step| step.result.error_message.clone())
                             .collect::<Vec<_>>()
                             .join("\n");
@@ -631,28 +693,6 @@ impl GherkinToDict for ReportInfo {
             "title_page" => self.title_page.clone(),
             "header" => self.header.clone(),
             "footer" => self.footer.clone(),
-        }
-    }
-}
-
-impl GherkinToDict for Background {
-    fn to_dict(&self) -> Dict {
-        let description = if let Some(description) = &self.description {
-            description.replace("\n", "\r\n").into()
-        } else {
-            None
-        };
-        dict! {
-            "name" => self.name.clone(),
-            "description" => description,
-            "steps" => Array::from_iter(self.steps.iter().map(|s| {
-                StepInfo {
-                    step: s.clone(),
-                    result: None,
-                }
-                .to_dict()
-                .into_value()
-            })),
         }
     }
 }

@@ -61,6 +61,16 @@ The optional `table_headers` values customize labels in feature and scenario
 summary tables and scenario step tables. When omitted, each uses its default
 text.
 
+In PDF step and examples tables, long unbroken cell text wraps using zero-width
+break opportunities, which may be retained when copying text from the PDF.
+
+Each scenario includes its applicable feature and rule backgrounds in separate
+tables before its own steps. Background results are matched to that scenario;
+for scenario outlines, each background step shows the most severe result across
+its variations (failed, undefined, pending, unknown, skipped, then passed),
+along with any distinct error messages. Background failures also contribute to
+scenario, rule and outline variation results.
+
 The feature overview's `Passed` column shows the percentage of passed steps
 among passed, failed, and skipped steps, rounded to the nearest whole percent.
 Skipped steps count as failures; undefined, pending, and unknown steps are

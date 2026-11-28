@@ -1,5 +1,6 @@
 #import "@preview/cmarker:0.1.10"
 #import "@preview/in-dexter:0.7.2": *
+#import sys: inputs
 
 #let table_stroke = (paint: luma(200), thickness: 0.4pt)
 
@@ -18,6 +19,24 @@
 #let render_table_header(cell) = text(weight: "bold", hyphenate: true)[#cell]
 
 #let table_columns(count) = range(count).map(_ => 1fr)
+
+#let render_wrapped_cell(value, render: value => value) = {
+  if inputs.at("is_html", default: false) {
+    render(value)
+  } else {
+    layout(size => {
+      let wrapped = value.replace(regex("\S+"), matched => {
+        let word = matched.text
+        if measure([#word]).width > size.width {
+          word.clusters().join("\u{200b}")
+        } else {
+          word
+        }
+      })
+      render(wrapped)
+    })
+  }
+}
 
 #let outcome(value) = {
   show "passed": outcome => text(fill: green, weight: "bold")[#outcome]
