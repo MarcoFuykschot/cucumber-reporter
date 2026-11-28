@@ -183,16 +183,47 @@ impl FeatureInfo {
         scenario.insert(
             "backgrounds".into(),
             Array::from_iter(
-                self.feature.background.iter().chain(rule_background).map(|background| {
-                    self.background_to_dict(background, &scenario_info).into_value()
-                }),
+                self.feature
+                    .background
+                    .iter()
+                    .map(|background| {
+                        self.background_to_dict(
+                            background,
+                            &scenario_info,
+                            format!("{}-background", self.id()),
+                        )
+                    })
+                    .chain(rule_background.map(|background| {
+                        self.background_to_dict(
+                            background,
+                            &scenario_info,
+                            self.rule_background_id(background),
+                        )
+                    }))
+                    .map(IntoValue::into_value),
             )
             .into_value(),
         );
         scenario.into_value()
     }
 
-    fn background_to_dict(&self, background: &Background, scenario: &ScenarioInfo) -> Dict {
+    fn rule_background_id(&self, background: &Background) -> String {
+        format!("{}-rule-{}-background", self.id(), background.position.line)
+    }
+
+    fn background_chapter_to_dict(&self, background: &Background, id: String) -> Dict {
+        dict! {
+            "id" => id,
+            "description" => background.description.as_ref().map(|description| description.replace("\n", "\r\n")),
+        }
+    }
+
+    fn background_to_dict(
+        &self,
+        background: &Background,
+        scenario: &ScenarioInfo,
+        id: String,
+    ) -> Dict {
         let steps = background.steps.iter().map(|step| {
             let mut matching_results = self
                 .results
@@ -230,6 +261,7 @@ impl FeatureInfo {
             .into_value()
         });
         dict! {
+            "id" => id,
             "description" => background.description.as_ref().map(|description| description.replace("\n", "\r\n")),
             "steps" => Array::from_iter(steps),
         }
@@ -334,6 +366,13 @@ impl GherkinToDict for FeatureInfo {
             "id" => self.id(),
             "name" => self.feature.name.clone(),
             "description" => self.feature.description.clone(),
+            "background" => self.feature.background.as_ref().map_or_else(
+                || Value::None,
+                |background| self.background_chapter_to_dict(
+                    background,
+                    format!("{}-background", self.id()),
+                ).into_value(),
+            ),
             "outcome" => self.outcome().map_or_else(|| Value::None, |result | result.to_string().into_value()),
             "passed_step_percentage" => self.passed_step_percentage(),
             "scenarios" => scenarios_dict,
@@ -489,6 +528,13 @@ impl GherkinToDict for RuleInfo {
         dict! {
             "name" => self.rule.name.clone(),
             "description" => self.rule.description.as_ref().map_or_else(|| Value::None, |d| Value::Str(d.clone().into())),
+            "background" => self.rule.background.as_ref().map_or_else(
+                || Value::None,
+                |background| self.feature.background_chapter_to_dict(
+                    background,
+                    self.feature.rule_background_id(background),
+                ).into_value(),
+            ),
             "outcome" => self.outcome().map_or_else(|| Value::None, |result| result.to_string().into_value()),
             "scenarios" => Array::from_iter(
                 self.rule.scenarios.iter().map(|s| self.feature.get_scenario_info(s, self.rule.background.as_ref()))),

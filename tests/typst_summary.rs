@@ -1306,6 +1306,8 @@ fn renders_background_and_rule_sections() {
         &spec_path,
         "Feature: Background styling\n\
          Background:\n\
+         **Feature setup**\n\
+         This is shared feature setup.\n\
          Given a shared state\n\
          Scenario: Background styling\n\
          When an action is performed\n\
@@ -1314,6 +1316,8 @@ fn renders_background_and_rule_sections() {
          Rule: Rule styling\n\
          A rule description\n\
          Background:\n\
+         **Rule setup**\n\
+         This is shared rule setup.\n\
          Given a rule-specific state\n\
          Scenario: Rule scenario\n\
          Given a rule scenario-specific state\n",
@@ -1342,14 +1346,20 @@ fn renders_background_and_rule_sections() {
     .unwrap();
 
     let html = std::fs::read_to_string(&html_output_path).unwrap();
+    assert!(html.contains("<h3 id=\"feature-0-background\">1.1. Background</h3>"));
+    assert!(html.contains("<h4 id=\"feature-0-rule-12-background\">1.4.1. Background</h4>"));
+    assert!(html.contains("href=\"#feature-0-background\">Background:</a>"));
+    assert!(html.contains("href=\"#feature-0-rule-12-background\">Background:</a>"));
+    assert!(html.contains("Feature setup"));
+    assert!(html.contains("Rule setup"));
     assert!(html.contains("a shared state"));
     assert!(html.contains("a rule-specific state"));
     assert!(html.contains("a rule scenario-specific state"));
-    let direct = html.split("id=\"feature-0-scenario-4\"").nth(1).unwrap()
+    let direct = html.split("id=\"feature-0-scenario-6\"").nth(1).unwrap()
         .split("<h").next().unwrap();
     assert!(direct.find("a shared state").unwrap() < direct.find("an action is performed").unwrap());
     assert_eq!(direct.matches("<table").count(), 2);
-    let rule = html.split("id=\"feature-0-scenario-12\"").nth(1).unwrap()
+    let rule = html.split("id=\"feature-0-scenario-16\"").nth(1).unwrap()
         .split("<h").next().unwrap();
     assert!(rule.find("a shared state").unwrap() < rule.find("a rule-specific state").unwrap());
     assert!(rule.find("a rule-specific state").unwrap() < rule.find("a rule scenario-specific state").unwrap());

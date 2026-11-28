@@ -36,6 +36,12 @@
 
       #render_description(feature.description)
 
+      #render_background_chapter(
+        feature.background,
+        2,
+        headings.at("background", default: "Background"),
+      )
+
       #for message in feature.messages [
         #block(text(fill: red)[#message])
       ]
@@ -92,6 +98,11 @@
           #if rule.tags.len() > 0 [
             #render_tags(rule.tags)
           ]
+          #render_background_chapter(
+            rule.background,
+            3,
+            headings.at("background", default: "Background"),
+          )
           #for scenario in rule.scenarios [
             #render_element(scenario, level: 3)
           ]
