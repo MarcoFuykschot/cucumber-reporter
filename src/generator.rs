@@ -4,15 +4,48 @@ use anyhow::anyhow;
 use tracing::{info, warn};
 use typst::{
     foundations::{
-        Array, Dict, IntoValue, dict,
+        Array, Content, Dict, IntoValue, NativeElement, dict,
         Value,
     },
+    layout::BoxElem,
     syntax::{RootedPath, Source, VirtualPath, VirtualRoot},
+    text::TextElem,
 };
 
-fn parse_error_feature_to_dict(spec_file: &Path, results: &cucumber_json::Feature) -> Option<Value> {
-    let mut error_details = Vec::new();
-    for element in &results.elements {
+fn literal_error_text(value: &str) -> Content {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    // Keep diagnostic angle brackets out of the report's placeholder styling rule.
+    for (index, _) in value.match_indices('<') {
+        parts.push(TextElem::packed(&value[start..index]));
+        parts.push(BoxElem::new().with_body(Some(TextElem::packed("<"))).pack());
+        start = index + 1;
+    }
+    parts.push(TextElem::packed(&value[start..]));
+    Content::sequence(parts)
+}
+
+fn parse_error_diagnostic(error: &gherkin::ParseFileError) -> String {
+    match error {
+        gherkin::ParseFileError::Parsing { source, error: detail, .. } => {
+            let mut diagnostic = format!("{error}: {source}");
+            if let Some(detail) = detail {
+                diagnostic.push_str(&format!("; {detail}"));
+            }
+            diagnostic
+        }
+        gherkin::ParseFileError::Reading { source, .. } => format!("{error}: {source}"),
+    }
+}
+
+fn parse_error_feature_to_dict(
+    spec_file: &Path,
+    results: Option<&cucumber_json::Feature>,
+    parse_error: &str,
+    index: usize,
+) -> Value {
+    let mut error_details = vec![("Feature parse error".to_string(), parse_error.to_string())];
+    for element in results.into_iter().flat_map(|results| &results.elements) {
         let scenario_name = if element.name.trim().is_empty() {
             "Feature parse error".to_string()
         } else {
@@ -26,17 +59,13 @@ fn parse_error_feature_to_dict(spec_file: &Path, results: &cucumber_json::Featur
         }
     }
 
-    if error_details.is_empty() {
-        return None;
-    }
-
-    let error_message = error_details.first().map(|(_, message)| message.clone()).unwrap_or_default();
-
     let mut feature = Dict::new();
+    feature.insert("id".into(), feature_id(index).into_value());
     feature.insert("name".into(), spec_file.file_name().map_or_else(|| "Feature parse error".to_string(), |name| name.to_string_lossy().to_string()).into_value());
     feature.insert("description".into(), Value::None);
     feature.insert("background".into(), Value::None);
-    feature.insert("outcome".into(), "failed".into_value());
+    feature.insert("outcome".into(), ReportOutcome::ParseError.to_string().into_value());
+    feature.insert("passed_step_percentage".into(), "0%".into_value());
     feature.insert("scenarios".into(), Value::Array(Array::new()));
     feature.insert("path".into(), spec_file.to_string_lossy().into_value());
     feature.insert("rules".into(), Value::Array(Array::new()));
@@ -51,31 +80,21 @@ fn parse_error_feature_to_dict(spec_file: &Path, results: &cucumber_json::Featur
             .into_value()
         })).into_value(),
     );
-    feature.insert("error_message".into(), error_message.into_value());
-    feature.insert("has_rule_scenarios".into(), false.into_value());
+    feature.insert("error_message".into(), error_details[0].1.clone().into_value());
     feature.insert(
-        "summary_rows".into(),
-        error_summary_rows(&error_details).into_value(),
+        "messages".into(),
+        Array::from_iter(error_details.iter().map(|(scenario, message)| {
+            literal_error_text(&format!("{scenario}: {message}")).into_value()
+        })).into_value(),
     );
+    feature.insert("has_rule_scenarios".into(), false.into_value());
+    feature.insert("summary_rows".into(), Value::Array(Array::new()));
 
-    Some(feature.into_value())
+    feature.into_value()
 }
 
-use crate::info_types::{FeatureInfo, ReportInfo};
+use crate::info_types::{FeatureInfo, ReportInfo, ReportOutcome, feature_id};
 use crate::typst_world::{ReportGenerator, TypstTemplates};
-
-fn error_summary_rows(error_details: &[(String, String)]) -> Array {
-    Array::from_iter(error_details.iter().map(|(scenario, message)| {
-        dict! {
-            "rule" => Value::None,
-            "line" => Value::None,
-            "scenario" => scenario.clone(),
-            "outcome" => "failed",
-            "errors" => message.clone(),
-        }
-        .into_value()
-    }))
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, clap::ValueEnum)]
 pub enum ReportFormat {
@@ -128,42 +147,17 @@ fn read_report_template(
     Ok(Some((std::fs::read_to_string(path)?, format)))
 }
 
-fn feature_to_dict(spec_file: &Path, results: Option<cucumber_json::Feature>) -> Option<Value> {
+fn feature_to_dict(
+    spec_file: &Path,
+    results: Option<cucumber_json::Feature>,
+    index: usize,
+) -> Option<Value> {
     match gherkin::Feature::parse_path(spec_file, gherkin::GherkinEnv::default()) {
-        Ok(feature) => Some(FeatureInfo { feature, results }.to_dict().into_value()),
+        Ok(feature) => Some(FeatureInfo { feature, results, index }.to_dict().into_value()),
         Err(error) => {
-            eprintln!("Error parsing feature file {spec_file:?}: {error}");
-            results
-                .as_ref()
-                .and_then(|results| parse_error_feature_to_dict(spec_file, results))
-                .or_else(|| {
-                    let message = format!("Could not parse feature file: {}", spec_file.display());
-                    let mut feature = Dict::new();
-                    feature.insert("name".into(), spec_file.file_name().map_or_else(|| "Feature parse error".to_string(), |name| name.to_string_lossy().to_string()).into_value());
-                    feature.insert("description".into(), Value::None);
-                    feature.insert("background".into(), Value::None);
-                    feature.insert("outcome".into(), "failed".into_value());
-                    feature.insert("scenarios".into(), Value::Array(Array::new()));
-                    feature.insert("path".into(), spec_file.to_string_lossy().into_value());
-                    feature.insert("rules".into(), Value::Array(Array::new()));
-                    feature.insert("tags".into(), Value::Array(Array::new()));
-                    let error_entry = dict! {
-                        "scenario" => "Feature parse error",
-                        "message" => message.clone(),
-                    };
-                    feature.insert(
-                        "errors".into(),
-                        Value::Array(Array::from_iter([error_entry.into_value()])),
-                    );
-                    feature.insert("error_message".into(), message.clone().into_value());
-                    feature.insert("has_rule_scenarios".into(), false.into_value());
-                    feature.insert(
-                        "summary_rows".into(),
-                        error_summary_rows(&[("Feature parse error".to_string(), message)])
-                            .into_value(),
-                    );
-                    Some(feature.into_value())
-                })
+            let diagnostic = parse_error_diagnostic(&error);
+            eprintln!("Error parsing feature file {spec_file:?}: {diagnostic}");
+            Some(parse_error_feature_to_dict(spec_file, results.as_ref(), &diagnostic, index))
         }
     }
 }
@@ -194,7 +188,9 @@ impl ReportGenerator {
                         .find(|spec_file| spec_file.ends_with(&feature_path))
                     {
                         info!("Processing feature file: {:?}", spec_file);
-                        if let Some(feature_input) = feature_to_dict(spec_file, Some(feature)) {
+                        if let Some(feature_input) =
+                            feature_to_dict(spec_file, Some(feature), features_dict.len())
+                        {
                             features_dict.push(feature_input);
                         }
                     };
@@ -205,7 +201,7 @@ impl ReportGenerator {
             for spec_file in spec_files {
                 info!("Processing feature file: {:?}", spec_file);
 
-                if let Some(feature_input) = feature_to_dict(spec_file, None) {
+                if let Some(feature_input) = feature_to_dict(spec_file, None, features_dict.len()) {
                     features_dict.push(feature_input);
                 }
             }

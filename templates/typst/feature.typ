@@ -6,18 +6,21 @@
 
 #show table.cell: set text(hyphenate: true)
 
-#let render_feature(feature, index: none, headings: (:), table_headers: (:)) = {
+#let render_summary_scenario(summary) = {
+  if summary.id != none {
+    link(label(summary.id))[#render_outline_text(summary.scenario)]
+  } else {
+    render_outline_text(summary.scenario)
+  }
+}
+
+#let render_feature(feature, headings: (:), table_headers: (:)) = {
   let render_element(element, level: 2) = {
-    let target = if index != none {
-      "feature-" + str(index) + "-scenario-" + str(element.line)
-    } else {
-      none
-    }
     if element.keyword == "Scenario" {
-      render_scenario(element, level: level, target: target, table_headers: table_headers)
+      render_scenario(element, level: level, target: element.id, table_headers: table_headers)
     } else {
       if element.keyword == "Scenario Outline" {
-        render_outline(element, level: level, target: target, table_headers: table_headers)
+        render_outline(element, level: level, target: element.id, table_headers: table_headers)
       }
     }
   }
@@ -25,32 +28,25 @@
   if feature == none [
     #emph[Feature data is missing in the inputs.]
   ] else {
-    let target = if index != none { "feature-" + str(index) } else { none }
     [
       #heading(level: 1)[#feature.name]
-      #if target != none { label(target) }
+      #label(feature.id)
 
       #render_tags(feature.tags)
 
       #render_description(feature.description)
 
+      #for message in feature.messages [
+        #block(text(fill: red)[#message])
+      ]
+
       #let has-rule-scenarios = feature.has_rule_scenarios
-      #let rules_table = feature.rules.enumerate().map(((rule-index, rule)) => {
-        let rule-key = str(rule-index + 1)
+      #let rules_table = feature.rules.map(rule => {
         let rule_result = if rule.outcome != none [#outcome(rule.outcome)] else []
         let rule_row = (table.cell(colspan: 2)[#rule.name], rule_result)
-        let rule_scenarios = feature.summary_rows.filter(summary => summary.rule == rule-key)
-        let scenario_rows = rule_scenarios.map(summary => {
+        let scenario_rows = rule.summary_rows.map(summary => {
             let result = if summary.outcome != none [#outcome(summary.outcome)] else []
-            let scenario = {
-              if summary.line != none and index != none {
-                let target = "feature-" + str(index) + "-scenario-" + str(summary.line)
-                link(label(target))[#render_outline_text(summary.scenario)]
-              } else {
-                render_outline_text(summary.scenario)
-              }
-            }
-            ([], scenario, result)
+            ([], render_summary_scenario(summary), result)
           })
         (rule_row, ..scenario_rows)
       }).flatten().flatten()
@@ -71,18 +67,9 @@
         )
       ]
 
-      #let feature_scenarios = feature.summary_rows.filter(summary => summary.rule == none)
-      #let summary_rows = feature_scenarios.map(summary => {
+      #let summary_rows = feature.summary_rows.map(summary => {
         let result = if summary.outcome != none [#outcome(summary.outcome)] else []
-        let scenario = {
-          if summary.line != none and index != none {
-            let target = "feature-" + str(index) + "-scenario-" + str(summary.line)
-            link(label(target))[#render_outline_text(summary.scenario)]
-          } else {
-            render_outline_text(summary.scenario)
-          }
-        }
-        (scenario, result)
+        (render_summary_scenario(summary), result)
       })
       #if summary_rows.len() > 0 [
         == #headings.at("scenario_summary", default: "Scenario summary")
