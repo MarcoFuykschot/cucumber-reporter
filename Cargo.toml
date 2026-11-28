@@ -33,6 +33,11 @@ typst-kit = { version = "0.15.1", features = ["embedded-fonts", "system-files", 
 typst-html = "0.15.1"
 anyhow = "1.0.104"
 
+[dev-dependencies]
+cucumber = { version = "0.23.0", features = ["tracing","output-json"] }
+tokio = { version = "1.44.1", features = ["full"] }
+y = "0.1.0"
+
 [build-dependencies]
 regex = "1.11.1"
 schemars = "0.8.22"
