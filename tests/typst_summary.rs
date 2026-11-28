@@ -24,11 +24,316 @@ fn exports_typst_as_html() {
     assert!(html.starts_with("<!DOCTYPE html>"));
     assert!(html.contains("Scenario 1"));
     assert!(html.contains("<td>Scenario</td><td>Result</td>"));
+    assert!(html.contains("<td>Feature</td><td>Result</td><td>Passed</td>"));
+    assert!(html.contains("<td><a href=\"#feature-0\">simple</a></td><td></td><td>0%</td>"));
     assert!(!html.contains("<td>Rule</td><td>Scenario</td>"));
     assert!(html.contains("<td><a href=\"#feature-0-scenario-5\">Scenario 1</a></td>"));
     assert!(html.contains("<h2 id=\"feature-0\">1. simple</h2>"));
     assert!(html.contains("<h3 id=\"feature-0-scenario-5\">1.3. Scenario 1</h3>"));
 
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn feature_overview_shows_passed_step_percentages() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-percentage-{}.html",
+        std::process::id()
+    ));
+    let results_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-percentage-{}.json",
+        std::process::id()
+    ));
+    let spec_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("features/feature-simple.feature");
+    let cases: &[(&str, &[&str])] = &[
+        ("mixed", &["passed", "passed", "failed", "skipped", "undefined", "pending", "unknown"]),
+        ("passed", &["passed", "skipped"]),
+        ("all-passed", &["passed"]),
+        ("rounding", &["passed", "passed", "skipped"]),
+        ("failed", &["failed"]),
+        ("skipped", &["skipped"]),
+        ("empty", &[]),
+    ];
+    let results: Vec<_> = cases
+        .iter()
+        .map(|(name, statuses)| {
+            let steps: Vec<_> = statuses
+                .iter()
+                .map(|status| serde_json::json!({
+                    "keyword": "Given ",
+                    "line": 6,
+                    "name": "a fact",
+                    "result": { "status": status, "duration": 0 }
+                }))
+                .collect();
+            serde_json::json!({
+                "uri": "features/feature-simple.feature",
+                "keyword": "Feature",
+                "name": name,
+                "tags": [],
+                "elements": [
+                    {
+                        "keyword": "Background",
+                        "type": "background",
+                        "id": format!("{name}-background"),
+                        "line": 4,
+                        "name": "",
+                        "tags": [],
+                        "steps": &steps[..steps.len() / 2]
+                    },
+                    {
+                        "keyword": "Scenario",
+                        "type": "scenario",
+                        "id": name,
+                        "line": 5,
+                        "name": "Scenario 1",
+                        "tags": [],
+                        "steps": &steps[steps.len() / 2..]
+                    }
+                ]
+            })
+        })
+        .collect();
+    std::fs::write(&results_path, serde_json::to_vec(&results).unwrap()).unwrap();
+
+    ReportGenerator::generate_report(
+        &vec![spec_path],
+        &Some(vec![results_path.clone()]),
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    for (index, outcome, percentage) in [
+        (0, "failed", "50%"),
+        (1, "skipped", "50%"),
+        (2, "passed", "100%"),
+        (3, "skipped", "67%"),
+        (4, "failed", "0%"),
+        (5, "skipped", "0%"),
+        (6, "passed", "0%"),
+    ] {
+        assert!(html.contains(&format!(
+            "<td><a href=\"#feature-{index}\">simple</a></td><td>{outcome}</td><td>{percentage}</td>"
+        )));
+    }
+
+    std::fs::remove_file(results_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn links_repeated_features_and_scenarios_to_unique_targets() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-html-unique-targets-{}.html",
+        std::process::id()
+    ));
+    let spec_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("features/feature-with-rules.feature");
+
+    ReportGenerator::generate_report(
+        &vec![spec_path.clone(), spec_path],
+        &None,
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    for feature_index in 0..2 {
+        for id in [
+            format!("feature-{feature_index}"),
+            format!("feature-{feature_index}-scenario-6"),
+            format!("feature-{feature_index}-scenario-37"),
+        ] {
+            assert!(html.contains(&format!("<td><a href=\"#{id}\"")));
+            assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1);
+        }
+    }
+
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn links_parse_error_features_without_linking_missing_scenarios() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-html-parse-targets-{}.html",
+        std::process::id()
+    ));
+    let features = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("features");
+    let invalid = features.join("feature-syntaxt-error.feature");
+    let valid = features.join("feature-simple.feature");
+    let rules = features.join("feature-with-rules.feature");
+
+    ReportGenerator::generate_report(
+        &vec![invalid, valid, rules],
+        &None,
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains("<td><a href=\"#feature-0\">feature-syntaxt-error.feature</a>"));
+    assert!(html.contains("</a></td><td>parse error</td><td>0%</td>"));
+    assert!(html.contains("id=\"feature-0\""));
+    let invalid_feature = html
+        .split("<h2 id=\"feature-0\">")
+        .nth(1)
+        .unwrap()
+        .split("<h2 id=\"feature-1\">")
+        .next()
+        .unwrap();
+    assert!(invalid_feature.contains("Feature parse error: Could not parse feature file"));
+    assert!(!invalid_feature.contains("Scenario summary"));
+    assert!(!invalid_feature.contains("Rules summary"));
+    assert!(!invalid_feature.contains("Rules and scenarios summary"));
+    assert!(!html.contains("href=\"#feature-0-scenario-"));
+    assert!(html.contains("<td><a href=\"#feature-1-scenario-5\">Scenario 1</a>"));
+    assert!(html.contains("id=\"feature-1-scenario-5\""));
+    assert!(html.contains("Scenario summary"));
+    assert!(html.contains("Rules and scenarios summary"));
+
+    let results_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-html-parse-targets-{}.json",
+        std::process::id()
+    ));
+    let mut results = serde_json::json!([{
+        "uri": "features/feature-syntaxt-error.feature",
+        "keyword": "",
+        "name": "",
+        "tags": [],
+        "elements": [{
+            "keyword": "",
+            "type": "scenario",
+            "id": "parse-error",
+            "line": 0,
+            "name": "",
+            "tags": [],
+            "steps": [
+                {
+                    "keyword": "",
+                    "line": 0,
+                    "name": "parse error",
+                    "result": { "status": "failed", "error_message": "Parse failed <token>" }
+                },
+                {
+                    "keyword": "",
+                    "line": 0,
+                    "name": "parse error",
+                    "result": { "status": "failed", "error_message": "Second error" }
+                }
+            ]
+        }]
+    }]);
+    std::fs::write(&results_path, serde_json::to_vec(&results).unwrap()).unwrap();
+    ReportGenerator::generate_report(
+        &vec![features.join("feature-syntaxt-error.feature")],
+        &Some(vec![results_path.clone()]),
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains("</a></td><td>parse error</td><td>0%</td>"));
+    assert_eq!(html.matches("Feature parse error: Could not parse feature file").count(), 1);
+    assert_eq!(html.matches("Error at ").count(), 1);
+    assert_eq!(html.matches("Feature parse error: Parse failed <span style=\"display: inline-block\">&lt;</span>token>").count(), 1);
+    assert_eq!(html.matches("Feature parse error: Second error").count(), 1);
+    assert!(!html.contains("Scenario summary"));
+    assert!(!html.contains("Rules summary"));
+    assert!(!html.contains("Rules and scenarios summary"));
+
+    results[0]["elements"] = serde_json::json!([]);
+    std::fs::write(&results_path, serde_json::to_vec(&results).unwrap()).unwrap();
+    ReportGenerator::generate_report(
+        &vec![features.join("feature-syntaxt-error.feature")],
+        &Some(vec![results_path.clone()]),
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert_eq!(html.matches("Feature parse error: Could not parse feature file").count(), 1);
+    assert!(html.contains("</a></td><td>parse error</td><td>0%</td>"));
+
+    std::fs::remove_file(results_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn feature_parse_error_includes_parser_diagnostics() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-parser-diagnostic-{}.html",
+        std::process::id()
+    ));
+    let spec_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-parser-diagnostic-{}.feature",
+        std::process::id()
+    ));
+    std::fs::write(&spec_path, "# language: invalid-language\nFeature: Test\n").unwrap();
+    let error = gherkin::Feature::parse_path(&spec_path, gherkin::GherkinEnv::default())
+        .unwrap_err();
+    let (position, detail) = match error {
+        gherkin::ParseFileError::Parsing { source, error: Some(detail), .. } => (
+            source.to_string().split(": ").next().unwrap().to_string(),
+            detail.to_string(),
+        ),
+        error => panic!("Expected a parser diagnostic, got {error:?}"),
+    };
+
+    ReportGenerator::generate_report(
+        &vec![spec_path.clone()],
+        &None,
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert_eq!(html.matches(&position).count(), 1);
+    assert_eq!(html.matches(&detail).count(), 1);
+    assert!(html.contains("<td>parse error</td>"));
+
+    std::fs::remove_file(spec_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn feature_read_error_includes_io_diagnostic() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-read-diagnostic-{}.html",
+        std::process::id()
+    ));
+    let spec_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-missing-{}.feature",
+        std::process::id()
+    ));
+    let error = gherkin::Feature::parse_path(&spec_path, gherkin::GherkinEnv::default())
+        .unwrap_err();
+    let detail = match error {
+        gherkin::ParseFileError::Reading { source, .. } => source.to_string(),
+        error => panic!("Expected a read error, got {error:?}"),
+    };
+
+    ReportGenerator::generate_report(
+        &vec![spec_path],
+        &None,
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &ReportInfo::default(),
+    )
+    .unwrap();
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert_eq!(html.matches(&detail).count(), 1);
+    assert!(html.contains("<td>parse error</td>"));
     std::fs::remove_file(output_path).unwrap();
 }
 
@@ -429,6 +734,7 @@ fn customizes_summary_and_step_table_headers_from_report_info_yaml() {
   rule: "Requirement"
   scenario: "Example"
   result: "Status"
+  passed_step_percentage: "Success rate"
   step: "Action""#,
     )
     .unwrap();
@@ -443,7 +749,7 @@ fn customizes_summary_and_step_table_headers_from_report_info_yaml() {
     .unwrap();
 
     let html = std::fs::read_to_string(&output_path).unwrap();
-    assert!(html.contains("<td>Capability</td><td>Status</td>"));
+    assert!(html.contains("<td>Capability</td><td>Status</td><td>Success rate</td>"));
     assert!(html.contains("<td>Requirement</td><td>Example</td><td>Status</td>"));
     assert!(html.contains("<td colspan=\"2\">Action</td><td>Status</td>"));
     assert!(!html.contains("<td>Feature</td><td>Result</td>"));
@@ -937,12 +1243,12 @@ fn replaces_underscores_in_table_cells() {
          Scenario: Step table\n\
          Given values\n\
          | Header1 | Header2 | test | a long column name | col2 | a bit longer column name | very long column name | an other very long column name | A other exta long column name to test formating | a_very_long_unbreakable_column_name_to_force_wrapping |\n\
-         | Value 1 | Value 2 | 3 | | | | | | | a_value_without_spaces |\n\
+         | Value 1 | Value 2 | 3 | aaaaaaaaaaaaaaaaaaaaaaaaaaa1 | | | | | | a_value_without_spaces |\n\
          Scenario Outline: Examples table\n\
          Given a value\n\
          Examples:\n\
          | Header1 | Header2 | test | a long column name | col2 | a bit longer column name | very long column name | an other very long column name | A other exta long column name to test formating | a_very_long_unbreakable_column_name_to_force_wrapping |\n\
-         | Value 1 | Value 2 | 3 | | | | | | | |\n",
+         | Value 1 | Value 2 | 3 | aaaaaaaaaaaaaaaaaaaaaaaaaaa1 | | | | | | |\n",
     )
     .unwrap();
 
@@ -975,6 +1281,7 @@ fn replaces_underscores_in_table_cells() {
             >= 2
     );
     assert!(html.contains("a value without spaces"));
+    assert_eq!(html.matches("aaaaaaaaaaaaaaaaaaaaaaaaaaa1").count(), 2);
 
     std::fs::remove_file(spec_path).unwrap();
     std::fs::remove_file(output_path).unwrap();
@@ -999,6 +1306,8 @@ fn renders_background_and_rule_sections() {
         &spec_path,
         "Feature: Background styling\n\
          Background:\n\
+         **Feature setup**\n\
+         This is shared feature setup.\n\
          Given a shared state\n\
          Scenario: Background styling\n\
          When an action is performed\n\
@@ -1007,6 +1316,8 @@ fn renders_background_and_rule_sections() {
          Rule: Rule styling\n\
          A rule description\n\
          Background:\n\
+         **Rule setup**\n\
+         This is shared rule setup.\n\
          Given a rule-specific state\n\
          Scenario: Rule scenario\n\
          Given a rule scenario-specific state\n",
@@ -1035,13 +1346,129 @@ fn renders_background_and_rule_sections() {
     .unwrap();
 
     let html = std::fs::read_to_string(&html_output_path).unwrap();
+    assert!(html.contains("<h3 id=\"feature-0-background\">1.1. Background</h3>"));
+    assert!(html.contains("<h4 id=\"feature-0-rule-12-background\">1.4.1. Background</h4>"));
+    assert!(html.contains("href=\"#feature-0-background\">Background:</a>"));
+    assert!(html.contains("href=\"#feature-0-rule-12-background\">Background:</a>"));
+    assert!(html.contains("Feature setup"));
+    assert!(html.contains("Rule setup"));
     assert!(html.contains("a shared state"));
     assert!(html.contains("a rule-specific state"));
     assert!(html.contains("a rule scenario-specific state"));
+    let direct = html.split("id=\"feature-0-scenario-6\"").nth(1).unwrap()
+        .split("<h").next().unwrap();
+    assert!(direct.find("a shared state").unwrap() < direct.find("an action is performed").unwrap());
+    assert_eq!(direct.matches("<table").count(), 2);
+    let rule = html.split("id=\"feature-0-scenario-16\"").nth(1).unwrap()
+        .split("<h").next().unwrap();
+    assert!(rule.find("a shared state").unwrap() < rule.find("a rule-specific state").unwrap());
+    assert!(rule.find("a rule-specific state").unwrap() < rule.find("a rule scenario-specific state").unwrap());
+    assert_eq!(rule.matches("<table").count(), 3);
 
     std::fs::remove_file(spec_path).unwrap();
     std::fs::remove_file(output_path).unwrap();
     std::fs::remove_file(html_output_path).unwrap();
+}
+
+#[test]
+fn background_results_are_scoped_to_scenarios_and_outline_variations() {
+    let base = format!("cucumber-reporter-background-results-{}", std::process::id());
+    let spec_path = std::env::temp_dir().join(format!("{base}.feature"));
+    let results_path = std::env::temp_dir().join(format!("{base}.json"));
+    let output_path = std::env::temp_dir().join(format!("{base}.html"));
+    let feature = "\
+Feature: Background results
+  Background:
+    Given shared state
+  Scenario: First
+    Given shared state
+  Scenario: Second
+    Given second step
+  Rule: A rule
+    Background:
+      Given rule state
+    Scenario: Rule scenario
+      Given rule step
+    Scenario Outline: Outline <value>
+      Given outline <value>
+      Examples:
+        | value |
+        | one   |
+        | two   |
+";
+    std::fs::write(&spec_path, feature).unwrap();
+    let line = |text: &str| feature.lines().position(|line| line.trim() == text).unwrap() + 1;
+    let step = |line: usize, name: &str, status: &str, error: Option<&str>| serde_json::json!({
+        "keyword": "Given ", "line": line, "name": name,
+        "result": { "status": status, "duration": 0, "error_message": error }
+    });
+    let element = |kind: &str, line: usize, steps: Vec<serde_json::Value>| serde_json::json!({
+        "keyword": kind, "type": kind.to_lowercase(), "line": line,
+        "name": "execution", "steps": steps
+    });
+    let first = line("Scenario: First");
+    let second = line("Scenario: Second");
+    let rule = line("Scenario: Rule scenario");
+    let outline = line("Scenario Outline: Outline <value>");
+    let shared = line("Given shared state");
+    let rule_step = line("Given rule state");
+    let one = line("| one   |");
+    let two = line("| two   |");
+    let results = serde_json::json!([{
+        "uri": spec_path.file_name().unwrap().to_string_lossy(),
+        "keyword": "Feature", "name": "Background results", "tags": [],
+        "elements": [
+            element("Background", first, vec![step(shared, "shared state", "passed", None)]),
+            element("Scenario", first, vec![step(first + 1, "shared state", "failed", None)]),
+            element("Background", second, vec![step(shared, "shared state", "failed", Some("second background error"))]),
+            element("Scenario", second, vec![step(second + 1, "second step", "skipped", None)]),
+            element("Scenario", rule, vec![
+                step(shared, "shared state", "passed", None),
+                step(rule_step, "rule state", "failed", Some("rule background error")),
+                step(rule + 1, "rule step", "skipped", None)
+            ]),
+            element("Background", one, vec![step(shared, "shared state", "passed", None), step(rule_step, "rule state", "passed", None)]),
+            element("Scenario", one, vec![step(outline + 1, "outline one", "passed", None)]),
+            element("Background", two, vec![step(shared, "shared state", "skipped", None), step(rule_step, "rule state", "failed", Some("variation error"))]),
+            element("Scenario", two, vec![step(outline + 1, "outline two", "skipped", None)])
+        ]
+    }]);
+    std::fs::write(&results_path, results.to_string()).unwrap();
+    let run_info: ReportInfo = serde_yaml::from_str("headings:\n  background: Common setup").unwrap();
+    ReportGenerator::generate_report(
+        &vec![spec_path.clone()], &Some(vec![results_path.clone()]),
+        output_path.to_str().unwrap(), ReportFormat::Html, &run_info,
+    ).unwrap();
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains(&format!(
+        "<td><a href=\"#feature-0-scenario-{second}\">Second</a></td><td>failed</td>"
+    )));
+    assert!(!html.contains("<td>execution</td><td>failed</td>"));
+    let section = |line: usize| {
+        let id = format!("id=\"feature-0-scenario-{line}\"");
+        html.split(&id).nth(1).unwrap().split("<h").next().unwrap()
+    };
+    let first_html = section(first);
+    assert!(first_html.contains("Common setup:"));
+    assert_eq!(first_html.matches("shared state").count(), 2);
+    assert!(first_html.contains("<td>shared state</td><td>passed</td>"));
+    assert!(first_html.contains("<td>shared state</td><td>failed</td>"));
+    let second_html = section(second);
+    assert!(second_html.contains("second background error"));
+    assert!(!second_html.contains("rule background error"));
+    let rule_html = section(rule);
+    assert!(rule_html.find("shared state").unwrap() < rule_html.find("rule state").unwrap());
+    assert!(rule_html.contains("rule background error"));
+    let outline_html = section(outline);
+    assert!(outline_html.contains("<td>shared state</td><td>skipped</td>"));
+    assert!(outline_html.contains("variation error"));
+    assert!(outline_html.contains("<td>two</td><td>failed</td><td>variation error</td>"));
+    assert!(outline_html.find("rule state").unwrap() < outline_html.find("outline ").unwrap());
+    assert_eq!(outline_html.matches("<table").count(), 4);
+
+    std::fs::remove_file(spec_path).unwrap();
+    std::fs::remove_file(results_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
 }
 
 #[test]

@@ -16,7 +16,7 @@
       columns: table_columns(tab.columns),
       stroke: table_stroke,
       inset: 2pt,
-      ..tab.rows.flatten()
+      ..tab.rows.flatten().map(cell => render_wrapped_cell(cell))
     )
   }
   if step.doc_string != none [
@@ -71,12 +71,16 @@
 }
 
 #let render_background(background, table_headers: (:)) = {
-  if background.description != none [
-    #render_description(background.description)
-  ]
-
   if background.steps.len() > 0 [
     #render_steps_table(background.steps, table_headers)
+  ]
+}
+
+#let render_background_chapter(background, level, background_label) = {
+  if background != none and background.description != none and background.description.len() > 0 [
+    #heading(level: level)[#background_label]
+    #label(background.id)
+    #render_description(background.description)
   ]
 }
 
@@ -86,6 +90,7 @@
   show_step_outcome: true,
   target: none,
   table_headers: (:),
+  background_label: "Background",
 ) = {
   [
     #heading(level: level)[#scenario.name]
@@ -99,6 +104,20 @@
   if scenario.tags.len() > 0 [
     #render_tags(scenario.tags)
   ]
+
+  for background in scenario.backgrounds {
+    if (background.description != none and background.description.len() > 0) or background.steps.len() > 0 [
+      #if background.description != none and background.description.len() > 0 [
+        #text(fill: gray.darken(30%), weight: "bold", size: 0.8em)[
+          #link(label(background.id))[#background_label:]
+        ]
+        #v(2pt)
+      ] else [
+        #render_section_label(background_label)
+      ]
+      #render_background(background, table_headers: table_headers)
+    ]
+  }
 
   if scenario.steps.len() > 0 [
     #render_steps_table(

@@ -16,6 +16,7 @@ table_headers:
   rule: "Requirement"
   scenario: "Test case"
   result: "Outcome"
+  passed_step_percentage: "Steps passed"
   step: "Action"
 title_page: "features/report-title-page.md"
 header: "features/report-header.md"
