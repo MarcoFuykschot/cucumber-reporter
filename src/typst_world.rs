@@ -227,3 +227,70 @@ impl World for ReportGenerator {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use typst::syntax::{RootedPath, VirtualPath};
+
+    #[test]
+    fn wraps_unbroken_text_in_report_tables() {
+        let mut world = ReportGenerator::new(Default::default());
+        let test_source = r#"
+        #import "scenario.typ": render_step_details
+        #import "outline.typ": render_outline
+        #set text(font: "New Computer Modern", size: 11pt)
+
+        #let long = "aaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+        #let step_table(value) = (
+          error_message: none,
+          doc_string: none,
+          table: (columns: 3, rows: (("A", "B", "C"), ("one", "two", value))),
+        )
+        #let outline(value, with_results) = (
+          name: "Example", description: none, tags: (), backgrounds: (), steps: (),
+          examples: ((
+            name: none, tags: (),
+            columns: if with_results { 5 } else { 3 },
+            rows: if with_results {
+              (("A", "B", "C", "Outcome", "Error"), ("one", "two", value, "passed", ""))
+            } else {
+              (("A", "B", "C"), ("one", "two", value))
+            },
+          ),),
+        )
+
+        #context {
+          let step_height(value) = measure(block(width: 180pt)[
+            #render_step_details(step_table(value))
+          ]).height
+          assert(step_height(long) > step_height("short"))
+
+          for with_results in (false, true) {
+            let outline_height(value) = measure(block(width: 240pt)[
+              #render_outline(outline(value, with_results))
+            ]).height
+            assert(outline_height(long) > outline_height("short"))
+          }
+        }
+        "#;
+        let add_source = |world: &mut ReportGenerator, path: &str, content: String| {
+            let path = VirtualPath::new(path).unwrap();
+            let id = RootedPath::new(VirtualRoot::Project, path).intern();
+            world.sources.push(Source::new(id, content));
+        };
+        add_source(&mut world, "index.typ", test_source.into());
+        for path in ["styles.typ", "scenario.typ", "outline.typ"] {
+            let template = TypstTemplates::get(path).unwrap();
+            add_source(
+                &mut world,
+                path,
+                String::from_utf8(template.data.into_owned()).unwrap(),
+            );
+        }
+
+        let compilation = typst::compile(&world);
+        let document = compilation.output.expect("Typst layout assertions failed");
+        typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default()).unwrap();
+    }
+}

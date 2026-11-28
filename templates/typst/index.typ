@@ -96,24 +96,25 @@
 ]
 
 #if features != none and features.len() > 0 [
-  #let summary_rows = features.enumerate().map(((index, item)) => {
-    let feature-id = "feature-" + str(index)
+  #let summary_rows = features.map(item => {
     (
-      [#link(label(feature-id))[#item.name]],
+      [#link(label(item.id))[#item.name]],
       if item.outcome != none {
         [#outcome(item.outcome)]
       } else {
         []
       },
+      item.passed_step_percentage,
     )
   })
   #table(
-    columns: (1fr, auto),
+    columns: (1fr, auto, auto),
     inset: 4pt,
     align: left,
     stroke: table_stroke,
     render_table_header(table_headers.at("feature", default: "Feature")),
     render_table_header(table_headers.at("result", default: "Result")),
+    render_table_header(table_headers.at("passed_step_percentage", default: "Passed")),
     ..summary_rows.flatten(),
   )
   #pagebreak()
@@ -121,7 +122,7 @@
 
 #if features != none {
   for (index, item) in features.enumerate() [
-    #render_feature(item, index: index, headings: headings, table_headers: table_headers)
+    #render_feature(item, headings: headings, table_headers: table_headers)
     #if index < features.len() - 1 [
       #pagebreak()
     ]

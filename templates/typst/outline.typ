@@ -15,13 +15,14 @@
   value.slice(cursor)
 }
 
-#let render_outline(scenario, level: 2, target: none, table_headers: (:)) = {
+#let render_outline(scenario, level: 2, target: none, table_headers: (:), background_label: "Background") = {
   render_scenario(
     scenario,
     level: level,
     show_step_outcome: false,
     target: target,
     table_headers: table_headers,
+    background_label: background_label,
   )
 
   if scenario.examples.len() > 0 [
@@ -44,9 +45,9 @@
           inset: 4pt,
           ..rows.enumerate().map(((index, row)) => row.map(cell => {
             if index == 0 {
-              render_table_header(outcome(render_outline_text(cell)))
+              render_table_header(render_wrapped_cell(cell, render: cell => outcome(render_outline_text(cell))))
             } else {
-              outcome(render_outline_text(cell))
+              render_wrapped_cell(cell, render: cell => outcome(render_outline_text(cell)))
             }
           })).flatten()
         )
