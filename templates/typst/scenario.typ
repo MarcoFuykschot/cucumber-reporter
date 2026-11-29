@@ -7,7 +7,7 @@
     #linebreak()
     #box(
       inset: (left: 2em, top: 0.3em),
-      text(size: 0.8em, fill: red)[Error: #step.error_message],
+      text(size: 0.8em, fill: red)[#step.error_message],
     )
   ]
   if step.table != none {

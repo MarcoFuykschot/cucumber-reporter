@@ -48,6 +48,9 @@ table_headers:
   result: "Outcome"
   passed_step_percentage: "Steps passed"
   step: "Action"
+errors:
+  filter: '(?s)expected (.*), got (.*)'
+  format: "Expected {}; got {}"
 title_page: "features/report-title-page.md"
 header: "features/report-header.md"
 footer: "features/report-footer.md"
@@ -60,6 +63,16 @@ unnumbered overview title, which does not appear in the table of contents.
 The optional `table_headers` values customize labels in feature and scenario
 summary tables and scenario step tables. When omitted, each uses its default
 text.
+
+The optional `errors` setting formats test result errors using a Rust regular
+expression in `filter`. Each `{}` in `format` inserts the next capture group,
+starting with group 1; an unmatched optional group inserts an empty string.
+The first match is used, and errors that do not match are shown in full.
+Use `(?s)` when `.` should match newlines. Invalid expressions and formats
+with more placeholders than capture groups cause report generation to fail.
+Without `errors`, the existing error display is unchanged. When configured,
+the format controls the entire error text, including any desired `Error: `
+prefix. Feature parse diagnostics are not formatted.
 
 In PDF step and examples tables, long unbroken cell text wraps using zero-width
 break opportunities, which may be retained when copying text from the PDF.
