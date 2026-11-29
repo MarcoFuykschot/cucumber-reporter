@@ -32,6 +32,7 @@ pub(crate) struct FeatureInfo {
     pub feature: gherkin::Feature,
     pub results: Option<cucumber_json::Feature>,
     pub index: usize,
+    pub step_error_prefix: String,
 }
 
 impl FeatureInfo {
@@ -251,6 +252,7 @@ impl FeatureInfo {
             StepInfo {
                 step: step.clone(),
                 result: combined,
+                error_prefix: self.step_error_prefix.clone(),
             }
             .to_dict()
             .into_value()
@@ -266,6 +268,7 @@ impl FeatureInfo {
         let matcher = ScenarioInfo {
             scenario: scenario.clone(),
             results: None,
+            step_error_prefix: self.step_error_prefix.clone(),
         };
         let results = self.results.as_ref().map(|results| {
             results
@@ -279,6 +282,7 @@ impl FeatureInfo {
         ScenarioInfo {
             scenario: scenario.clone(),
             results,
+            step_error_prefix: self.step_error_prefix.clone(),
         }
     }
 }
@@ -397,6 +401,7 @@ impl GherkinToDict for FeatureInfo {
 pub(crate) struct ScenarioInfo {
     pub scenario: gherkin::Scenario,
     pub results: Option<Vec<cucumber_json::Element>>,
+    pub step_error_prefix: String,
 }
 
 impl ScenarioInfo {
@@ -470,6 +475,7 @@ impl GherkinToDict for ScenarioInfo {
                 StepInfo {
                     step: s.clone(),
                     result: self.get_result_for_step(s),
+                    error_prefix: self.step_error_prefix.clone(),
                 }
                 .to_dict()
                 .into_value()
@@ -501,6 +507,7 @@ impl RuleInfo {
             let scenario_info = ScenarioInfo {
                 scenario: scenario.clone(),
                 results: None,
+                step_error_prefix: self.feature.step_error_prefix.clone(),
             };
             for result in results
                 .elements
@@ -541,6 +548,7 @@ impl GherkinToDict for RuleInfo {
 pub(crate) struct StepInfo {
     pub step: gherkin::Step,
     pub result: Option<cucumber_json::Step>,
+    pub error_prefix: String,
 }
 
 impl GherkinToDict for StepInfo {
@@ -558,7 +566,10 @@ impl GherkinToDict for StepInfo {
             "doc_string" => self.step.docstring().map_or_else(|| Value::None, |s| s.clone().into_value()),
             "outcome" => self.result.as_ref().map(|result| ReportOutcome::Step(result.result.status).to_string()),
             "table" => self.step.table.as_ref().map_or_else(||Value::None, |t| t.to_dict().into_value()),
-            "error_message" => self.result.as_ref().and_then(|result| result.result.error_message.clone()).map_or_else(|| Value::None, |message| message.into_value())
+            "error_message" => self.result.as_ref().and_then(|result| result.result.error_message.as_ref()).map_or_else(
+                || Value::None,
+                |message| format!("{}{message}", self.error_prefix).into_value(),
+            )
         }
     }
 }
@@ -668,6 +679,12 @@ pub(crate) struct ReportTableHeaders {
 
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
+pub(crate) struct ReportErrors {
+    pub(crate) filter: String,
+    pub(crate) format: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(default)]
 pub struct ReportInfo {
     pub(crate) title: String,
@@ -678,6 +695,7 @@ pub struct ReportInfo {
     pub(crate) feature_introduction: Option<String>,
     pub(crate) headings: ReportHeadings,
     pub(crate) table_headers: ReportTableHeaders,
+    pub(crate) errors: Option<ReportErrors>,
     // Markdown files used for the title page, page header, and footer
     pub(crate) title_page: Option<String>,
     pub(crate) header: Option<String>,
@@ -696,6 +714,7 @@ impl Default for ReportInfo {
             feature_introduction: None,
             headings: ReportHeadings::default(),
             table_headers: ReportTableHeaders::default(),
+            errors: None,
             title_page: None,
             header: None,
             footer: None,

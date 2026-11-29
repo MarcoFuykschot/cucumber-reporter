@@ -10,16 +10,17 @@ build-musl:
     cargo build --release --target x86_64-unknown-linux-musl
 
 test:
-    cargo test --test main 
+    cargo test --test main
     cargo test --lib
     cargo test --test typst_summary replaces_underscores_in_table_cells
     cargo test --test typst_summary renders_background_and_rule_sections
     mkdir -p docs
     cargo run --bin report-generator -- --spec-path "features/**/*.feature" --output-document docs/report_without.pdf
     cargo run --bin report-generator -- --spec-path "features/**/*.feature" --output-document docs/report_withinfo.pdf --run-information features/reportinfo.yaml
+    cargo run --bin report-generator -- --spec-path "features/**/*.feature" --output-document docs/report_withinfo_results.pdf --run-information features/reportinfo.yaml --json-results-path target/results.json
     cargo run --bin report-generator -- --spec-path "features/**/*.feature" --output-document docs/report_with_typst_info.pdf --run-information features/reportinfo-typst.yaml
     cargo run --bin report-generator -- --spec-path "features/**/*.feature" --json-results-path target/results.json --output-document docs/report_with_result.pdf
-    
+
 test-musl: build-musl
     target/x86_64-unknown-linux-musl/release/report-generator --spec-path "features/**/*.feature" --output-document docs/musl-report.pdf
 

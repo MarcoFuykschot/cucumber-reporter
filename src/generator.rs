@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::anyhow;
+use regex::Regex;
 use tracing::{info, warn};
 use typst::{
     foundations::{
@@ -35,6 +36,40 @@ fn parse_error_diagnostic(error: &gherkin::ParseFileError) -> String {
             diagnostic
         }
         gherkin::ParseFileError::Reading { source, .. } => format!("{error}: {source}"),
+    }
+}
+
+#[derive(Debug)]
+struct ErrorFormatter {
+    filter: Regex,
+    parts: Vec<String>,
+}
+
+impl ErrorFormatter {
+    fn new(settings: &crate::info_types::ReportErrors) -> anyhow::Result<Self> {
+        let filter = Regex::new(&settings.filter)
+            .map_err(|error| anyhow!("Invalid errors.filter regex: {error}"))?;
+        let parts: Vec<_> = settings.format.split("{}").map(str::to_owned).collect();
+        if parts.len() - 1 > filter.captures_len() - 1 {
+            return Err(anyhow!(
+                "errors.format has more placeholders than errors.filter has capture groups"
+            ));
+        }
+        Ok(Self { filter, parts })
+    }
+
+    fn format(&self, message: &str) -> String {
+        let Some(captures) = self.filter.captures(message) else {
+            return message.to_string();
+        };
+        let mut output = self.parts[0].clone();
+        for (index, part) in self.parts.iter().enumerate().skip(1) {
+            if let Some(group) = captures.get(index) {
+                output.push_str(group.as_str());
+            }
+            output.push_str(part);
+        }
+        output
     }
 }
 
@@ -151,13 +186,21 @@ fn feature_to_dict(
     spec_file: &Path,
     results: Option<cucumber_json::Feature>,
     index: usize,
+    error_formatter: Option<&ErrorFormatter>,
 ) -> Option<Value> {
     match gherkin::Feature::parse_path(spec_file, gherkin::GherkinEnv::default()) {
-        Ok(feature) => Some(FeatureInfo { feature, results, index }.to_dict().into_value()),
+        Ok(feature) => Some(FeatureInfo {
+            feature,
+            results,
+            index,
+            step_error_prefix: if error_formatter.is_some() { "" } else { "Error: " }.to_string(),
+        }.to_dict().into_value()),
         Err(error) => {
             let diagnostic = parse_error_diagnostic(&error);
             eprintln!("Error parsing feature file {spec_file:?}: {diagnostic}");
-            Some(parse_error_feature_to_dict(spec_file, results.as_ref(), &diagnostic, index))
+            Some(parse_error_feature_to_dict(
+                spec_file, results.as_ref(), &diagnostic, index,
+            ))
         }
     }
 }
@@ -170,6 +213,7 @@ impl ReportGenerator {
         report_format: ReportFormat,
         run_info : &ReportInfo
     ) -> anyhow::Result<()> {
+        let error_formatter = run_info.errors.as_ref().map(ErrorFormatter::new).transpose()?;
         let mut features_dict = Array::new();
         if let Some(results) = result_files {
             for json_results_file in results {
@@ -180,7 +224,14 @@ impl ReportGenerator {
                 let features: Vec<cucumber_json::Feature> = serde_json::from_reader(reader)?;
 
                 // Process each feature
-                for feature in features {
+                for mut feature in features {
+                    if let Some(formatter) = &error_formatter {
+                        for step in feature.elements.iter_mut().flat_map(|element| &mut element.steps) {
+                            if let Some(message) = &mut step.result.error_message {
+                                *message = formatter.format(message);
+                            }
+                        }
+                    }
                     let feature_path = feature.uri.clone();
 
                     if let Some(spec_file) = spec_files
@@ -189,7 +240,9 @@ impl ReportGenerator {
                     {
                         info!("Processing feature file: {:?}", spec_file);
                         if let Some(feature_input) =
-                            feature_to_dict(spec_file, Some(feature), features_dict.len())
+                            feature_to_dict(
+                                spec_file, Some(feature), features_dict.len(), error_formatter.as_ref(),
+                            )
                         {
                             features_dict.push(feature_input);
                         }
@@ -201,7 +254,9 @@ impl ReportGenerator {
             for spec_file in spec_files {
                 info!("Processing feature file: {:?}", spec_file);
 
-                if let Some(feature_input) = feature_to_dict(spec_file, None, features_dict.len()) {
+                if let Some(feature_input) =
+                    feature_to_dict(spec_file, None, features_dict.len(), error_formatter.as_ref())
+                {
                     features_dict.push(feature_input);
                 }
             }
@@ -326,5 +381,31 @@ impl ReportGenerator {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ErrorFormatter;
+    use crate::info_types::ReportErrors;
+
+    #[test]
+    fn formats_captures_and_preserves_unmatched_messages() {
+        let settings = ReportErrors {
+            filter: r"(?s)failure: (.+?) / (\d+)(?: / (extra))?$".into(),
+            format: "{}: {} [{}]".into(),
+        };
+        let formatter = ErrorFormatter::new(&settings).unwrap();
+        assert_eq!(formatter.format("failure: first\nline / 42"), "first\nline: 42 []");
+        assert_eq!(formatter.format("failure: test / 7 / extra"), "test: 7 [extra]");
+        assert_eq!(formatter.format("other\nerror"), "other\nerror");
+    }
+
+    #[test]
+    fn rejects_invalid_error_configuration() {
+        let invalid_regex = ReportErrors { filter: "(".into(), format: "{}".into() };
+        assert!(ErrorFormatter::new(&invalid_regex).unwrap_err().to_string().contains("errors.filter"));
+        let too_many = ReportErrors { filter: "(.*)".into(), format: "{} {}".into() };
+        assert!(ErrorFormatter::new(&too_many).unwrap_err().to_string().contains("errors.format"));
     }
 }

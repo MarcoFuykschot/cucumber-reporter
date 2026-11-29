@@ -3,6 +3,107 @@ use std::path::PathBuf;
 use cucumber_reporter::{ReportFormat, ReportGenerator, ReportInfo};
 
 #[test]
+fn formats_error_captures_in_report_and_keeps_unmatched_errors() {
+    let base = format!("cucumber-reporter-error-format-{}", std::process::id());
+    let spec_path = std::env::temp_dir().join(format!("{base}.feature"));
+    let results_path = std::env::temp_dir().join(format!("{base}.json"));
+    let output_path = std::env::temp_dir().join(format!("{base}.html"));
+    std::fs::write(&spec_path, "\
+Feature: Error formatting
+  Scenario: Test
+    Given first
+    And second
+  Scenario Outline: Outline <value>
+    Given a value
+    Examples:
+      | value |
+      | one   |
+").unwrap();
+    let step = |line, name, message| serde_json::json!({
+        "keyword": "Given ", "line": line, "name": name,
+        "result": { "status": "failed", "error_message": message }
+    });
+    let results = serde_json::json!([{
+        "uri": spec_path.file_name().unwrap().to_string_lossy(),
+        "keyword": "Feature", "name": "Error formatting", "elements": [
+            {"keyword": "Scenario", "type": "scenario", "line": 2, "name": "Test",
+             "steps": [step(3, "first", "failure: alpha / 42"), step(4, "second", "unmatched error")]},
+            {"keyword": "Scenario Outline", "type": "scenario", "line": 9, "name": "Outline one",
+             "steps": [step(6, "a value", "failure: beta / 7")]}
+        ]
+    }]);
+    std::fs::write(&results_path, results.to_string()).unwrap();
+    let run_info: ReportInfo = serde_yaml::from_str(
+        "errors:\n  filter: 'failure: (\\w+) / (\\d+)'\n  format: 'Custom {} = {}'\n"
+    ).unwrap();
+    ReportGenerator::generate_report(
+        &vec![spec_path.clone()], &Some(vec![results_path.clone()]),
+        output_path.to_str().unwrap(), ReportFormat::Html, &run_info,
+    ).unwrap();
+
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains("Custom alpha = 42"));
+    assert!(!html.contains("Error: Custom alpha = 42"));
+    assert!(html.contains("unmatched error"));
+    assert!(!html.contains("Error: unmatched error"));
+    assert!(!html.contains("failure: alpha / 42"));
+    assert!(html.contains("<td>one</td><td>failed</td><td>Custom beta = 7</td>"));
+    std::fs::remove_file(spec_path).unwrap();
+    std::fs::remove_file(results_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn formats_result_errors_but_not_parse_diagnostics() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-error-format-parse-{}.html",
+        std::process::id()
+    ));
+    let spec_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("features/feature-syntaxt-error.feature");
+    let results_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-error-format-parse-{}.json",
+        std::process::id()
+    ));
+    let results = serde_json::json!([{
+        "uri": "features/feature-syntaxt-error.feature",
+        "keyword": "Feature", "name": "Invalid feature", "elements": [{
+            "keyword": "Scenario", "type": "scenario", "line": 0, "name": "Result scenario",
+            "steps": [{
+                "keyword": "Given ", "line": 0, "name": "step",
+                "result": { "status": "failed", "error_message": "Result error" }
+            }]
+        }]
+    }]);
+    std::fs::write(&results_path, results.to_string()).unwrap();
+    let run_info: ReportInfo = serde_yaml::from_str(
+        "errors:\n  filter: '(?s)(.+)'\n  format: 'Formatted: {}'\n"
+    ).unwrap();
+    ReportGenerator::generate_report(
+        &vec![spec_path], &Some(vec![results_path.clone()]),
+        output_path.to_str().unwrap(), ReportFormat::Html, &run_info,
+    ).unwrap();
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains("Feature parse error: "));
+    assert!(!html.contains("Feature parse error: Formatted: "));
+    assert!(html.contains("Result scenario: Formatted: Result error"));
+    assert!(html.contains("feature-syntaxt-error.feature"));
+    std::fs::remove_file(results_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn rejects_invalid_error_settings_before_generating_report() {
+    let run_info: ReportInfo = serde_yaml::from_str(
+        "errors:\n  filter: '('\n  format: '{}'\n"
+    ).unwrap();
+    let error = ReportGenerator::generate_report(
+        &vec![], &None, "", ReportFormat::Html, &run_info,
+    ).unwrap_err();
+    assert!(error.to_string().contains("errors.filter"));
+}
+
+#[test]
 fn exports_typst_as_html() {
     let output_path = std::env::temp_dir().join(format!(
         "cucumber-reporter-html-{}.html",
@@ -1454,7 +1555,7 @@ Feature: Background results
     assert!(first_html.contains("<td>shared state</td><td>passed</td>"));
     assert!(first_html.contains("<td>shared state</td><td>failed</td>"));
     let second_html = section(second);
-    assert!(second_html.contains("second background error"));
+    assert!(second_html.contains("Error: second background error"));
     assert!(!second_html.contains("rule background error"));
     let rule_html = section(rule);
     assert!(rule_html.find("shared state").unwrap() < rule_html.find("rule state").unwrap());
