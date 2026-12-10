@@ -9,7 +9,10 @@
   let cursor = 0
   for placeholder in matches {
     value.slice(cursor, placeholder.start)
-    text(style: "italic", fill: gray)[#placeholder.captures.first()]
+    text(
+      style: "italic",
+      fill: style_color(color_styles.at("placeholder", default: "gray")),
+    )[#placeholder.captures.first()]
     cursor = placeholder.end
   }
   value.slice(cursor)
@@ -26,11 +29,13 @@
   )
 
   if scenario.examples.len() > 0 [
-    #render_section_label("Variations")
     #for example in scenario.examples [
       #if example.name != none [
-        #text(weight: "bold", fill: gray.darken(30%))[#example.name]
-        #v(4pt)
+        #text(
+          weight: "bold",
+          fill: style_color(color_styles.at("section", default: "gray")).darken(color_styles.at("section_darken", default: 30)),
+        )[#example.name]
+        #v(style_length(table_styles.at("section_gap", default: "2pt")))
       ]
 
       #if example.tags.len() > 0 [
@@ -42,7 +47,8 @@
         table(
           columns: table_columns(example.columns),
           stroke: table_stroke,
-          inset: 4pt,
+          inset: style_length(table_styles.at("inset", default: "4pt")),
+          render_table_title_cell("Variations", example.columns),
           ..rows.enumerate().map(((index, row)) => row.map(cell => {
             if index == 0 {
               render_table_header(render_wrapped_cell(cell, render: cell => outcome(render_outline_text(cell))))
@@ -52,7 +58,7 @@
           })).flatten()
         )
       }
-      #v(6pt)
+      #v(style_length(table_styles.at("outline_gap", default: "6pt")))
     ]
   ]
 }

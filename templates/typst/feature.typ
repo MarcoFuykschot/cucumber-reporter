@@ -43,7 +43,7 @@
       )
 
       #for message in feature.messages [
-        #block(text(fill: red)[#message])
+        #block(text(fill: style_color(color_styles.at("error", default: "red")))[#message])
       ]
 
       #let has-rule-scenarios = feature.has_rule_scenarios
@@ -64,7 +64,7 @@
         ]
         #table(
           columns: (auto, 1fr, auto),
-          inset: 4pt,
+          inset: style_length(table_styles.at("inset", default: "4pt")),
           stroke: table_stroke,
           render_table_header(table_headers.at("rule", default: "Rule")),
           render_table_header(table_headers.at("scenario", default: "Scenario")),
@@ -81,7 +81,7 @@
         == #headings.at("scenario_summary", default: "Scenario summary")
         #table(
           columns: (1fr, auto),
-          inset: 4pt,
+          inset: style_length(table_styles.at("inset", default: "4pt")),
           stroke: table_stroke,
           render_table_header(table_headers.at("scenario", default: "Scenario")),
           render_table_header(table_headers.at("result", default: "Result")),

@@ -6,8 +6,14 @@
   if step.error_message != none [
     #linebreak()
     #box(
-      inset: (left: 2em, top: 0.3em),
-      text(size: 0.8em, fill: red)[#step.error_message],
+      inset: (
+        left: style_length(step_styles.at("error_inset_left", default: "2em")),
+        top: style_length(step_styles.at("error_inset_top", default: "0.3em")),
+      ),
+      text(
+        size: style_length(step_styles.at("error_size", default: "0.8em")),
+        fill: style_color(color_styles.at("error", default: "red")),
+      )[#step.error_message],
     )
   ]
   if step.table != none {
@@ -15,7 +21,7 @@
     table(
       columns: table_columns(tab.columns),
       stroke: table_stroke,
-      inset: 2pt,
+      inset: style_length(step_styles.at("table_inset", default: "2pt")),
       ..tab.rows.flatten().map(cell => render_wrapped_cell(cell))
     )
   }
@@ -25,7 +31,7 @@
   ]
 }
 
-#let render_steps_table(steps, table_headers, show_outcome: true) = {
+#let render_steps_table(steps, table_headers, title: "Scenario", show_outcome: true) = {
   let columns = if show_outcome { (auto, 1.8fr, auto) } else { (auto, 1.8fr) }
   let headers = if show_outcome {
     (
@@ -43,20 +49,32 @@
       ),
     )
   }
+  let rows = if title == none {
+    headers
+  } else {
+    (
+      render_table_title_cell(title, if show_outcome { 3 } else { 2 }),
+      ..headers,
+    )
+  }
 
   {
-    set text(size: 0.9em)
+    set text(size: style_length(step_styles.at("table_size", default: "0.9em")))
     table(
       columns: columns,
       stroke: table_stroke,
-      inset: 4pt,
+      inset: style_length(table_styles.at("inset", default: "4pt")),
       align: if show_outcome { (left, left, right) } else { (left, left) },
-      ..headers,
+      ..rows,
       ..steps
         .map(step => {
-          let keyword = [#text(size: 0.95em, fill: blue, weight: "bold")[#step.keyword]]
+          let keyword = [#text(
+            size: style_length(step_styles.at("keyword_size", default: "0.95em")),
+            fill: style_color(color_styles.at("keyword", default: "blue")),
+            weight: "bold",
+          )[#step.keyword]]
           let description = [
-            #text(size: 0.95em)[#step.text]
+            #text(size: style_length(step_styles.at("text_size", default: "0.95em")))[#step.text]
             #render_step_details(step)
           ]
           if show_outcome {
@@ -70,9 +88,9 @@
   }
 }
 
-#let render_background(background, table_headers: (:)) = {
+#let render_background(background, table_headers: (:), title: "Background") = {
   if background.steps.len() > 0 [
-    #render_steps_table(background.steps, table_headers)
+    #render_steps_table(background.steps, table_headers, title: title)
   ]
 }
 
@@ -107,15 +125,27 @@
 
   for background in scenario.backgrounds {
     if (background.description != none and background.description.len() > 0) or background.steps.len() > 0 [
-      #if background.description != none and background.description.len() > 0 [
-        #text(fill: gray.darken(30%), weight: "bold", size: 0.8em)[
-          #link(label(background.id))[#background_label:]
-        ]
-        #v(2pt)
+      #if background.steps.len() > 0 [
+        #let title = if background.description != none and background.description.len() > 0 {
+          link(label(background.id))[#background_label]
+        } else {
+          background_label
+        }
+        #render_background(background, table_headers: table_headers, title: title)
       ] else [
-        #render_section_label(background_label)
+        #if background.description != none and background.description.len() > 0 [
+          #text(
+            fill: style_color(color_styles.at("section", default: "gray")).darken(color_styles.at("section_darken", default: 30)),
+            weight: "bold",
+            size: style_length(step_styles.at("section_size", default: "0.8em")),
+          )[
+            #link(label(background.id))[#background_label:]
+          ]
+          #v(style_length(table_styles.at("section_gap", default: "2pt")))
+        ] else [
+          #render_section_label(background_label)
+        ]
       ]
-      #render_background(background, table_headers: table_headers)
     ]
   }
 
