@@ -4,6 +4,7 @@ sub_title: "Subtile is a nice title"
 time_run: "2026-10-15T15:15:15Z"
 feature_introduction: "features/feature-introduction.md"
 headings:
+  contents: "Table of contents"
   features: "Feature overview"
   rules_summary: "Rule summary"
   rules_and_scenarios_summary: "Rules and scenarios overview"
@@ -24,3 +25,20 @@ errors:
 title_page: "features/report-title-page.md"
 header: "features/report-header.md"
 footer: "features/report-footer.md"
+styles:
+  page:
+    paper: "a4"
+    margin:
+      top: "1.5cm"
+      bottom: "1.5cm"
+      left: "1.2cm"
+      right: "1.2cm"
+  text:
+    font: "New Computer Modern"
+    size: "11pt"
+  colors:
+    passed: "green"
+    failed: "red"
+    skipped: "gray"
+    table_title: "#29465B"
+    table_title_background: "#EDF2F7"

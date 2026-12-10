@@ -788,6 +788,7 @@ fn customizes_section_headings_from_report_info_yaml() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("features/feature-with-rules.feature");
     let run_info: ReportInfo = serde_yaml::from_str(
         r#"headings:
+  contents: "Index"
   features: "Feature overview"
   rules_and_scenarios_summary: "Rule summary"
   requirements: "Rule details"
@@ -806,6 +807,8 @@ fn customizes_section_headings_from_report_info_yaml() {
 
     let html = std::fs::read_to_string(&output_path).unwrap();
     let (contents, body) = html.split_once("</nav>").unwrap();
+    assert!(contents.contains("Index"));
+    assert!(!contents.contains(">Contents<"));
     assert!(!contents.contains("Feature overview"));
     assert!(body.contains("font-weight: bold; margin-block: 0.83em\">Feature overview</div>"));
     assert!(body.contains("<h2 id=\"feature-0\">1. rules</h2>"));
@@ -818,6 +821,41 @@ fn customizes_section_headings_from_report_info_yaml() {
     assert!(!html.contains("Requirements"));
     assert!(!html.contains("Tag index"));
 
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
+fn customizes_report_styles_from_report_info_yaml() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-custom-styles-{}.html",
+        std::process::id()
+    ));
+    let spec_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("features/feature-simple.feature");
+    let run_info: ReportInfo = serde_yaml::from_str(
+        r##"styles:
+  overview:
+    size: "2.1em"
+  colors:
+    passed: "#123456"
+    table_title: "#654321"
+"##,
+    )
+    .unwrap();
+
+    ReportGenerator::generate_report(
+        &vec![spec_path],
+        &None,
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &run_info,
+    )
+    .unwrap();
+
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains("font-size:2.1em"));
+    assert!(html.contains("#123456"));
+    assert!(html.contains("#654321"));
     std::fs::remove_file(output_path).unwrap();
 }
 
@@ -1449,8 +1487,8 @@ fn renders_background_and_rule_sections() {
     let html = std::fs::read_to_string(&html_output_path).unwrap();
     assert!(html.contains("<h3 id=\"feature-0-background\">1.1. Background</h3>"));
     assert!(html.contains("<h4 id=\"feature-0-rule-12-background\">1.4.1. Background</h4>"));
-    assert!(html.contains("href=\"#feature-0-background\">Background:</a>"));
-    assert!(html.contains("href=\"#feature-0-rule-12-background\">Background:</a>"));
+    assert!(html.contains("href=\"#feature-0-background\">Background</a>"));
+    assert!(html.contains("href=\"#feature-0-rule-12-background\">Background</a>"));
     assert!(html.contains("Feature setup"));
     assert!(html.contains("Rule setup"));
     assert!(html.contains("a shared state"));
@@ -1458,10 +1496,14 @@ fn renders_background_and_rule_sections() {
     assert!(html.contains("a rule scenario-specific state"));
     let direct = html.split("id=\"feature-0-scenario-6\"").nth(1).unwrap()
         .split("<h").next().unwrap();
+    assert!(direct.contains("colspan=\"3\">Scenario"));
+    assert!(direct.contains("colspan=\"3\"><a href=\"#feature-0-background\">Background</a>"));
     assert!(direct.find("a shared state").unwrap() < direct.find("an action is performed").unwrap());
     assert_eq!(direct.matches("<table").count(), 2);
     let rule = html.split("id=\"feature-0-scenario-16\"").nth(1).unwrap()
         .split("<h").next().unwrap();
+    assert!(rule.contains("colspan=\"3\">Scenario"));
+    assert!(rule.contains("colspan=\"3\"><a href=\"#feature-0-rule-12-background\">Background</a>"));
     assert!(rule.find("a shared state").unwrap() < rule.find("a rule-specific state").unwrap());
     assert!(rule.find("a rule-specific state").unwrap() < rule.find("a rule scenario-specific state").unwrap());
     assert_eq!(rule.matches("<table").count(), 3);
@@ -1550,7 +1592,7 @@ Feature: Background results
         html.split(&id).nth(1).unwrap().split("<h").next().unwrap()
     };
     let first_html = section(first);
-    assert!(first_html.contains("Common setup:"));
+    assert!(first_html.contains("Common setup"));
     assert_eq!(first_html.matches("shared state").count(), 2);
     assert!(first_html.contains("<td>shared state</td><td>passed</td>"));
     assert!(first_html.contains("<td>shared state</td><td>failed</td>"));
@@ -1564,6 +1606,8 @@ Feature: Background results
     assert!(outline_html.contains("<td>shared state</td><td>skipped</td>"));
     assert!(outline_html.contains("variation error"));
     assert!(outline_html.contains("<td>two</td><td>failed</td><td>variation error</td>"));
+    assert!(outline_html.contains("colspan=\"2\">Scenario"));
+    assert!(outline_html.contains("colspan=\"3\">Variations"));
     assert!(outline_html.find("rule state").unwrap() < outline_html.find("outline ").unwrap());
     assert_eq!(outline_html.matches("<table").count(), 4);
 

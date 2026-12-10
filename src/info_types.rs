@@ -655,6 +655,7 @@ impl GherkinToDict for ExampleInfo {
 #[serde(default)]
 #[derive(Default)]
 pub(crate) struct ReportHeadings {
+    pub(crate) contents: Option<String>,
     pub(crate) features: Option<String>,
     pub(crate) rules_summary: Option<String>,
     pub(crate) rules_and_scenarios_summary: Option<String>,
@@ -700,6 +701,124 @@ pub struct ReportInfo {
     pub(crate) title_page: Option<String>,
     pub(crate) header: Option<String>,
     pub(crate) footer: Option<String>,
+    #[serde(default = "default_report_styles")]
+    pub(crate) styles: serde_yaml::Value,
+}
+
+fn default_report_styles() -> serde_yaml::Value {
+    serde_yaml::from_str(
+        r##"page:
+  paper: "a4"
+  margin:
+    top: "1.5cm"
+    bottom: "1.5cm"
+    left: "1.2cm"
+    right: "1.2cm"
+text:
+  font: "New Computer Modern"
+  size: "11pt"
+heading:
+  numbering: "1."
+colors:
+  table_stroke: "luma(200)"
+  table_title: "#29465B"
+  table_title_background: "#EDF2F7"
+  passed: "green"
+  failed: "red"
+  parse_error: "red"
+  skipped: "gray"
+  tag: "gray"
+  placeholder: "gray"
+  section: "gray"
+  section_darken: 30
+  keyword: "blue"
+  error: "red"
+table:
+  stroke_thickness: "0.4pt"
+  inset: "4pt"
+  section_gap: "2pt"
+  outline_gap: "6pt"
+  title_inset_x: "6pt"
+  title_inset_y: "5pt"
+  title_size: "0.85em"
+  description_inset: "6pt"
+overview:
+  size: "1.4em"
+  above: "1.8em"
+  below: "0.75em"
+  html_font_size: "1.5em"
+  html_margin: "0.83em"
+step:
+  table_size: "0.9em"
+  keyword_size: "0.95em"
+  text_size: "0.95em"
+  error_size: "0.8em"
+  error_inset_left: "2em"
+  error_inset_top: "0.3em"
+  table_inset: "2pt"
+  description_spacing: "0.3em"
+  section_size: "0.8em"
+tag:
+  inset_x: "4pt"
+  inset_y: "2pt"
+  gap: "3pt"
+description:
+  heading_size: "8pt"
+  heading_level_1_size: "10pt"
+  heading_level_2_size: "9pt"
+  vertical_spacing: "0.3em"
+  inset_left: "6pt"
+"##,
+    )
+    .expect("built-in report style defaults must be valid YAML")
+}
+
+fn merge_yaml_defaults(defaults: &mut serde_yaml::Value, configured: &serde_yaml::Value) {
+    let (serde_yaml::Value::Mapping(defaults), serde_yaml::Value::Mapping(configured)) =
+        (defaults, configured)
+    else {
+        return;
+    };
+    for (key, value) in configured {
+        if let Some(existing) = defaults.get_mut(key) {
+            merge_yaml_defaults(existing, value);
+        } else {
+            defaults.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+fn yaml_to_typst(value: &serde_yaml::Value) -> Value {
+    match value {
+        serde_yaml::Value::Null => Value::None,
+        serde_yaml::Value::Bool(value) => (*value).into_value(),
+        serde_yaml::Value::Number(value) => {
+            if let Some(value) = value.as_i64() {
+                value.into_value()
+            } else if let Some(value) = value.as_u64() {
+                value.into_value()
+            } else if let Some(value) = value.as_f64() {
+                value.into_value()
+            } else {
+                Value::None
+            }
+        }
+        serde_yaml::Value::String(value) => value.clone().into_value(),
+        serde_yaml::Value::Sequence(values) => Array::from_iter(
+            values.iter().map(yaml_to_typst),
+        )
+        .into_value(),
+        serde_yaml::Value::Mapping(values) => {
+            let mut dict = Dict::new();
+            for (key, value) in values {
+                if let Some(key) = key.as_str() {
+                    dict.insert(key.into(), yaml_to_typst(value));
+                }
+            }
+            dict.into_value()
+        }
+        serde_yaml::Value::Tagged(value) => yaml_to_typst(&value.value),
+    }
 }
 
 impl Default for ReportInfo {
@@ -718,18 +837,22 @@ impl Default for ReportInfo {
             title_page: None,
             header: None,
             footer: None,
+            styles: default_report_styles(),
         }
     }
 }
 
 impl GherkinToDict for ReportInfo {
     fn to_dict(&self) -> Dict {
+        let mut styles = default_report_styles();
+        merge_yaml_defaults(&mut styles, &self.styles);
         dict! {
             "title" => self.title.clone(),
             "author" => self.author.clone(),
             "sub_title" => self.sub_title.clone().map_or_else(|| Value::None, |s| s.clone().into_value()),
             "time_run" => self.time_run.map_or_else(|| Value::None, |s| ReportGenerator::typst_datetime(  s).into_value() ),
             "headings" => dict! {
+                "contents" => self.headings.contents.as_deref().unwrap_or("Contents"),
                 "features" => self.headings.features.as_deref().unwrap_or("Features"),
                 "rules_summary" => self.headings.rules_summary.as_deref().unwrap_or("Rules summary"),
                 "rules_and_scenarios_summary" => self.headings.rules_and_scenarios_summary
@@ -753,6 +876,7 @@ impl GherkinToDict for ReportInfo {
             "title_page" => self.title_page.clone(),
             "header" => self.header.clone(),
             "footer" => self.footer.clone(),
+            "styles" => yaml_to_typst(&styles),
         }
     }
 }

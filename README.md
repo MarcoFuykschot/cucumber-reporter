@@ -34,6 +34,7 @@ sub_title: "Subtile is a nice title"
 time_run: "2026-10-15T15:15:15Z"
 feature_introduction: "features/feature-introduction.md"
 headings:
+  contents: "Table of contents"
   features: "Feature overview"
   rules_summary: "Rule summary"
   rules_and_scenarios_summary: "Rules and scenarios overview"
@@ -54,15 +55,39 @@ errors:
 title_page: "features/report-title-page.md"
 header: "features/report-header.md"
 footer: "features/report-footer.md"
+styles:
+  page:
+    paper: "a4"
+    margin:
+      top: "1.5cm"
+      bottom: "1.5cm"
+      left: "1.2cm"
+      right: "1.2cm"
+  text:
+    font: "New Computer Modern"
+    size: "11pt"
+  colors:
+    passed: "green"
+    failed: "red"
+    skipped: "gray"
+    table_title: "#29465B"
+    table_title_background: "#EDF2F7"
 ```
 
 The optional `headings` values customize the report's section labels. When
 omitted, each uses its default text. `headings.features` sets the styled,
 unnumbered overview title, which does not appear in the table of contents.
+`headings.contents` sets the title shown above the table of contents.
 
 The optional `table_headers` values customize labels in feature and scenario
 summary tables and scenario step tables. When omitted, each uses its default
 text.
+
+The optional `styles` mapping customizes report typography, page layout,
+colors, spacing, and table appearance. Defaults are defined in Rust and omitted
+style values fall back to those defaults. Color values can use Typst color
+expressions (for example `red`, `gray`, or `#29465B`), and size values can use
+Typst length units (for example `11pt`, `0.3em`, or `1.5cm`).
 
 The optional `errors` setting formats test result errors using a Rust regular
 expression in `filter`. Each `{}` in `format` inserts the next capture group,
