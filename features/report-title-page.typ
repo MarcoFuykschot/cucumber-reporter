@@ -1,12 +1,15 @@
 #import sys: inputs
 
 #let is-html = inputs.at("is_html", default: false)
+#let custom-fields = inputs.at("runinfo").at("custom_fields", default: (:))
 #let cover = [
   #strong[Typst title page example]
 
   Gherkin feature report
 
-  Version 1.0
+  Status: #custom-fields.at("status", default: "Not specified")
+
+  Version #custom-fields.at("version", default: "Not specified")
 ]
 
 #if is-html {

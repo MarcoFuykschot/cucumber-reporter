@@ -899,6 +899,50 @@ fn customizes_summary_and_step_table_headers_from_report_info_yaml() {
 }
 
 #[test]
+fn exposes_custom_fields_to_typst_templates_as_a_dictionary() {
+    let output_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-custom-fields-{}.html",
+        std::process::id()
+    ));
+    let header_path = std::env::temp_dir().join(format!(
+        "cucumber-reporter-custom-fields-{}.typ",
+        std::process::id()
+    ));
+    let spec_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("features/feature-simple.feature");
+    std::fs::write(
+        &header_path,
+        concat!(
+            "#import sys: inputs\n",
+            "#let custom-fields = inputs.at(\"runinfo\").at(\"custom_fields\")\n",
+            "#custom-fields.at(\"status\") / #custom-fields.at(\"version\") / ",
+            "#custom-fields.at(\"details\").at(\"reviewed\")",
+        ),
+    )
+    .unwrap();
+    let run_info: ReportInfo = serde_yaml::from_str(&format!(
+        "header: '{}'\ncustom_fields:\n  status: Draft\n  version: '1.2'\n  details:\n    reviewed: ready",
+        header_path.display()
+    ))
+    .unwrap();
+
+    ReportGenerator::generate_report(
+        &vec![spec_path],
+        &None,
+        output_path.to_str().unwrap(),
+        ReportFormat::Html,
+        &run_info,
+    )
+    .unwrap();
+
+    let html = std::fs::read_to_string(&output_path).unwrap();
+    assert!(html.contains("Draft / 1.2 / ready"));
+
+    std::fs::remove_file(header_path).unwrap();
+    std::fs::remove_file(output_path).unwrap();
+}
+
+#[test]
 fn renders_header_and_footer_from_markdown_files() {
     let output_path = std::env::temp_dir().join(format!(
         "cucumber-reporter-header-footer-{}.html",
@@ -1014,6 +1058,8 @@ fn renders_typst_templates_from_reportinfo_yaml() {
 
     let html = std::fs::read_to_string(&output_path).unwrap();
     assert!(html.contains("<strong>Typst title page example</strong>"));
+    assert!(html.contains("Status: Approved"));
+    assert!(html.contains("Version 1.0"));
     assert!(html.contains("<strong>Typst header example</strong>"));
     assert!(html.contains("<strong>Typst footer example</strong>"));
     let history = html

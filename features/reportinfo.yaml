@@ -3,6 +3,9 @@ author: "By someone"
 sub_title: "Subtile is a nice title"
 time_run: "2026-10-15T15:15:15Z"
 feature_introduction: "features/feature-introduction.md"
+custom_fields:
+  status: "Draft"
+  version: "1.0"
 headings:
   contents: "Table of contents"
   features: "Feature overview"

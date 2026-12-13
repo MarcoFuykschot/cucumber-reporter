@@ -701,6 +701,7 @@ pub struct ReportInfo {
     pub(crate) title_page: Option<String>,
     pub(crate) header: Option<String>,
     pub(crate) footer: Option<String>,
+    pub(crate) custom_fields: serde_yaml::Mapping,
     #[serde(default = "default_report_styles")]
     pub(crate) styles: serde_yaml::Value,
 }
@@ -837,6 +838,7 @@ impl Default for ReportInfo {
             title_page: None,
             header: None,
             footer: None,
+            custom_fields: serde_yaml::Mapping::new(),
             styles: default_report_styles(),
         }
     }
@@ -876,6 +878,9 @@ impl GherkinToDict for ReportInfo {
             "title_page" => self.title_page.clone(),
             "header" => self.header.clone(),
             "footer" => self.footer.clone(),
+            "custom_fields" => yaml_to_typst(&serde_yaml::Value::Mapping(
+                self.custom_fields.clone(),
+            )),
             "styles" => yaml_to_typst(&styles),
         }
     }
