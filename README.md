@@ -33,6 +33,9 @@ author: "By someone"
 sub_title: "Subtile is a nice title"
 time_run: "2026-10-15T15:15:15Z"
 feature_introduction: "features/feature-introduction.md"
+custom_fields:
+  status: "Draft"
+  version: "1.0"
 headings:
   contents: "Table of contents"
   features: "Feature overview"
@@ -82,6 +85,19 @@ unnumbered overview title, which does not appear in the table of contents.
 The optional `table_headers` values customize labels in feature and scenario
 summary tables and scenario step tables. When omitted, each uses its default
 text.
+
+The optional `custom_fields` mapping provides arbitrary report-specific values
+as a Typst dictionary through `inputs`. In a custom Typst file, import the
+inputs and access the dictionary like this:
+
+```typst
+#import sys: inputs
+#let custom-fields = inputs.at("runinfo").at("custom_fields")
+#custom-fields.at("status") / #custom-fields.at("version")
+```
+
+YAML scalars, lists, and nested mappings are converted to their corresponding
+Typst values.
 
 The optional `styles` mapping customizes report typography, page layout,
 colors, spacing, and table appearance. Defaults are defined in Rust and omitted

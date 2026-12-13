@@ -1,5 +1,8 @@
 title: "A Typst-templated report"
 author: "By someone"
+custom_fields:
+  status: "Approved"
+  version: "1.0"
 headings:
   contents: "Index"
 title_page: "features/report-title-page.typ"
